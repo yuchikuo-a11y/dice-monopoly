@@ -256,7 +256,7 @@ function tween(duration, update) {
 }
 const easeOut = t => 1 - Math.pow(1 - t, 3);
 const easeInOut = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const sleep = ms => tween(ms, () => {}); // 用 tween 計時，暫停時也會一起停
 
 // ---------- 介面 ----------
 const $ = id => document.getElementById(id);
@@ -280,6 +280,10 @@ let players = [];
 let current = 0;
 let busy = false;
 let gameOver = false;
+let paused = false, pausedAt = 0;
+let gameId = 0;
+let lastNames = [];
+let spinWinner = null;
 
 function renderPlayers() {
   $('players').innerHTML = players.map((p, i) =>
@@ -304,6 +308,11 @@ $('countBtns').querySelectorAll('button').forEach(b => b.onclick = () => {
 });
 $('startBtn').onclick = () => {
   const names = [...document.querySelectorAll('#names input')].map((x, i) => x.value.trim() || `玩家 ${i + 1}`);
+  startGame(names);
+};
+
+function startGame(names) {
+  lastNames = names;
   players = names.map((name, i) => {
     const pawn = makePawn(PLAYER_COLORS[i]);
     pawn.position.copy(pawnSpot(i, 0));
@@ -311,10 +320,128 @@ $('startBtn').onclick = () => {
     return { name: PLAYER_EMOJI[i] + ' ' + name, color: PLAYER_COLORS[i], money: START_MONEY, pos: 0, out: false, pawn };
   });
   $('setup').style.display = 'none';
+  ['pauseBtn', 'restartBtn', 'endBtn'].forEach(id => $(id).classList.remove('hidden'));
   current = 0;
   renderPlayers();
   startTurn();
-};
+}
+
+// 清掉目前這局（棋子、地主、房子、動畫），進行中的流程會停在原地不再繼續
+function clearGame() {
+  gameId++;
+  tweens.length = 0;
+  modal.classList.remove('show');
+  players.forEach(p => scene.remove(p.pawn));
+  TILES.forEach((t, i) => { t.owner = null; t.houses = 0; refreshDecor(i); });
+  players = [];
+  current = 0;
+  busy = false; gameOver = false; paused = false; spinWinner = null;
+  rollBtn.disabled = true;
+  renderPlayers();
+}
+
+function restartGame() {
+  clearGame();
+  startGame(lastNames);
+  say('🔄 重新開始！' + document.getElementById('msg').innerHTML);
+}
+
+function backToSetup() {
+  clearGame();
+  ['pauseBtn', 'restartBtn', 'endBtn'].forEach(id => $(id).classList.add('hidden'));
+  say('歡迎來到骰子大富翁！');
+  $('setup').style.display = 'flex';
+}
+
+// ---------- 暫停／結束 ----------
+const overlay = $('overlay'), overlayBox = $('overlayBox');
+function panel(title, body, buttons) {
+  return new Promise(resolve => {
+    overlayBox.innerHTML = `<h2>${title}</h2>${body}<div class="btns col">` +
+      buttons.map((b, i) => `<button data-i="${i}" class="${b.primary ? 'primary' : ''}">${b.label}</button>`).join('') + '</div>';
+    overlay.classList.add('show');
+    overlayBox.querySelectorAll('button').forEach(btn => btn.onclick = () => {
+      overlay.classList.remove('show');
+      resolve(buttons[+btn.dataset.i].value);
+    });
+  });
+}
+
+function pause() {
+  if (paused) return;
+  paused = true;
+  pausedAt = performance.now();
+}
+function resume() {
+  if (!paused) return;
+  const d = performance.now() - pausedAt;
+  tweens.forEach(t => { t.start += d; });
+  paused = false;
+}
+
+async function pauseMenu() {
+  if (!players.length || overlay.classList.contains('show')) return;
+  pause();
+  const r = await panel('⏸ 遊戲暫停', '<p>休息一下吧！遊戲會停在這裡等你。</p>', [
+    { label: '▶ 繼續遊戲', value: 'resume', primary: true },
+    { label: '🔄 再玩一次', value: 'restart' },
+    { label: '🏁 結束遊戲', value: 'end' },
+  ]);
+  if (r === 'resume') resume();
+  else if (r === 'restart') await askRestart(true);
+  else if (r === 'end') await askEnd(true);
+}
+
+async function askRestart(fromMenu = false) {
+  if (!players.length || (!fromMenu && overlay.classList.contains('show'))) return;
+  pause();
+  const r = await panel('🔄 再玩一次？', '<p>目前這局的進度會消失，同樣的玩家從頭開始。</p>', [
+    { label: '確定，重新開始', value: 'yes', primary: true },
+    { label: '取消', value: 'no' },
+  ]);
+  if (r === 'yes') restartGame();
+  else if (fromMenu) pauseMenu(); else resume();
+}
+
+async function askEnd(fromMenu = false) {
+  if (!players.length || (!fromMenu && overlay.classList.contains('show'))) return;
+  pause();
+  const r = await panel('🏁 結束遊戲？', '<p>現在結束，會用每個人的總資產（現金＋地產＋房子）排名次。</p>', [
+    { label: '確定結束，看排名', value: 'yes', primary: true },
+    { label: '取消', value: 'no' },
+  ]);
+  if (r === 'yes') { gameOver = true; await showResults('🏁 遊戲結束'); }
+  else if (fromMenu) pauseMenu(); else resume();
+}
+
+function assetsOf(idx) {
+  const p = players[idx];
+  let total = p.out ? 0 : p.money;
+  TILES.forEach(t => { if (t.owner === idx) total += t.price + t.houses * houseCost(t); });
+  return total;
+}
+
+async function showResults(title, winner = null) {
+  rollBtn.disabled = true;
+  const ranking = players.map((p, i) => ({ p, assets: assetsOf(i) }))
+    .sort((a, b) => (a.p.out - b.p.out) || (b.assets - a.assets));
+  const top = winner || ranking[0].p;
+  spinWinner = top.pawn;
+  const medals = ['🥇', '🥈', '🥉', '4️⃣'];
+  const rows = ranking.map((r, i) => `<tr class="${i === 0 ? 'first' : ''}"><td>${medals[i]} <span style="color:${r.p.color}">${r.p.name}</span>${r.p.out ? '（破產）' : ''}</td><td>$${r.assets}</td></tr>`).join('');
+  say(`🏆 ${top.name} 獲勝！`);
+  renderPlayers();
+  const r = await panel(title, `<p style="font-size:18px;color:#f8fafc">🏆 <b style="color:${top.color}">${top.name}</b> 獲勝！</p><table class="rank">${rows}</table>`, [
+    { label: '🔄 再玩一次（同樣玩家）', value: 'again', primary: true },
+    { label: '🏠 回到開始畫面', value: 'setup' },
+  ]);
+  if (r === 'again') restartGame(); else backToSetup();
+}
+
+$('pauseBtn').onclick = pauseMenu;
+$('restartBtn').onclick = () => askRestart();
+$('endBtn').onclick = () => askEnd();
+document.addEventListener('visibilitychange', () => { if (document.hidden && players.length && !gameOver) pauseMenu(); });
 
 function startTurn() {
   if (gameOver) return;
@@ -499,17 +626,13 @@ function checkBankrupt() {
   return false;
 }
 
-async function celebrate(winner) {
-  say(`🏆 ${winner.name} 獲勝！`);
-  rollBtn.disabled = true;
-  spinWinner = winner.pawn;
-  const r = await ask('🏆 遊戲結束', `<p style="font-size:20px;color:#f8fafc"><b style="color:${winner.color}">${winner.name}</b> 獲勝！</p><p>最後擁有 $${winner.money}</p>`,
-    [{ label: '再玩一次', value: 'again', primary: true }]);
-  if (r === 'again') location.reload();
+function celebrate(winner) {
+  showResults('🏆 遊戲結束', winner);
 }
 
 async function playTurn() {
-  if (busy || gameOver || !players.length) return;
+  if (busy || gameOver || paused || !players.length) return;
+  const gid = gameId;
   busy = true;
   rollBtn.disabled = true;
   const p = players[current];
@@ -521,8 +644,10 @@ async function playTurn() {
   await movePawn(current, total);
   await sleep(200);
   await landOn(current);
+  if (gid !== gameId) return;
   if (checkBankrupt()) return;
   await sleep(600);
+  if (gid !== gameId) return;
   do { current = (current + 1) % players.length; } while (players[current].out);
   startTurn();
 }
@@ -558,11 +683,10 @@ function showTileInfo(i) {
 }
 
 // ---------- 主迴圈 ----------
-let spinWinner = null;
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  for (let i = tweens.length - 1; i >= 0; i--) {
+  for (let i = paused ? -1 : tweens.length - 1; i >= 0; i--) {
     const tw = tweens[i];
     const t = Math.min(1, (now - tw.start) / tw.duration);
     tw.update(t);
@@ -570,7 +694,7 @@ renderer.setAnimationLoop(() => {
   }
   const time = clock.getElapsedTime();
   // 目前玩家的棋子輕輕浮動
-  if (players.length && !busy && !gameOver) {
+  if (players.length && !busy && !gameOver && !paused) {
     const pw = players[current].pawn;
     pw.position.y = 0.3 + Math.abs(Math.sin(time * 3)) * 0.15;
     pw.rotation.y = time * 1.5;
