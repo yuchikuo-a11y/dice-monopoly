@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D 骰子大富翁</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e293b">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="骰子大富翁">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0f172a; color: #f8fafc;
+    font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif; -webkit-user-select: none; user-select: none; }
+  canvas { display: block; touch-action: none; }
+  #players { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; pointer-events: none; }
+  .pcard { background: rgba(15,23,42,.82); border: 2px solid transparent; border-radius: 12px; padding: 6px 10px; min-width: 92px; font-size: 13px; line-height: 1.35; transition: transform .2s, border-color .2s; }
+  .pcard.active { border-color: #facc15; transform: scale(1.06); box-shadow: 0 0 14px rgba(250,204,21,.5); }
+  .pcard.out { opacity: .4; text-decoration: line-through; }
+  .pcard .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .pcard .money { font-weight: 700; font-size: 15px; }
+  #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  #msg { background: rgba(15,23,42,.85); border-radius: 12px; padding: 8px 14px; font-size: 15px; max-width: 560px; text-align: center; min-height: 38px; }
+  #rollBtn { pointer-events: auto; min-height: 56px; min-width: 200px; font-size: 20px; font-weight: 700; border: none; border-radius: 28px; color: #1e293b;
+    background: linear-gradient(180deg, #fde047, #f59e0b); box-shadow: 0 6px 0 #b45309, 0 10px 20px rgba(0,0,0,.4); cursor: pointer; }
+  #rollBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #b45309; }
+  #rollBtn:disabled { filter: grayscale(.8) brightness(.7); cursor: default; }
+  #modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.45); padding: 20px; z-index: 10; }
+  #modal.show { display: flex; }
+  .box { background: #1e293b; border-radius: 18px; padding: 20px; width: min(360px, 100%); box-shadow: 0 20px 50px rgba(0,0,0,.5); animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .box h2 { margin: 0 0 10px; font-size: 22px; }
+  .box p { margin: 6px 0; font-size: 15px; line-height: 1.6; color: #cbd5e1; }
+  .btns { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .btns button { flex: 1; min-height: 48px; font-size: 17px; font-weight: 700; border: none; border-radius: 12px; cursor: pointer; background: #334155; color: #f8fafc; }
+  .btns button.primary { background: #22c55e; color: #052e16; }
+  .colorbar { height: 8px; border-radius: 4px; margin-bottom: 12px; }
+  #setup { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, rgba(30,41,59,.75), rgba(15,23,42,.95)); padding: 20px; }
+  #setup h1 { margin: 0 0 4px; font-size: 30px; text-align: center; }
+  #setup .sub { text-align: center; color: #94a3b8; margin-bottom: 16px; }
+  .count { display: flex; gap: 10px; margin: 10px 0 14px; }
+  .count button { flex: 1; min-height: 52px; font-size: 20px; font-weight: 700; border-radius: 12px; border: 2px solid #475569; background: #0f172a; color: #f8fafc; cursor: pointer; }
+  .count button.sel { border-color: #facc15; background: #422006; }
+  .names input { width: 100%; min-height: 44px; margin: 4px 0; padding: 8px 12px; font-size: 16px; border-radius: 10px; border: 2px solid #334155; background: #0f172a; color: #f8fafc; }
+  .rules { font-size: 13px; color: #94a3b8; line-height: 1.6; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div id="players"></div>
+<div id="bottom">
+  <div id="msg">歡迎來到骰子大富翁！</div>
+  <button id="rollBtn" disabled>🎲 擲骰子</button>
+</div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+
+<div id="setup">
+  <div class="box">
+    <h1>🎲 3D 骰子大富翁</h1>
+    <div class="sub">同一支手機輪流玩</div>
+    <div>玩家人數</div>
+    <div class="count" id="countBtns">
+      <button data-n="2" class="sel">2 人</button>
+      <button data-n="3">3 人</button>
+      <button data-n="4">4 人</button>
+    </div>
+    <div class="names" id="names"></div>
+    <div class="btns"><button class="primary" id="startBtn">開始遊戲</button></div>
+    <div class="rules">每人 $1500。擲兩顆骰子前進，經過起點領 $200。踩到空地可以買，踩到別人的地要付過路費，自己的地可以蓋房子（最多 3 棟）讓過路費變高。錢變負的就破產，最後留下的人獲勝！<br>手指拖曳可旋轉棋盤、雙指縮放、點格子看資訊。</div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
+</script>
+</body>
+</html>
