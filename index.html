@@ -24,7 +24,20 @@
   .pcard .money { font-weight: 700; font-size: 15px; }
   #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
   #msg { background: rgba(15,23,42,.85); border-radius: 12px; padding: 8px 14px; font-size: 15px; max-width: 560px; text-align: center; min-height: 38px; }
-  #rollBtn { pointer-events: auto; min-height: 56px; min-width: 200px; font-size: 20px; font-weight: 700; border: none; border-radius: 28px; color: #1e293b;
+  #controls { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+  .tool { width: 60px; height: 60px; border: none; border-radius: 16px; background: rgba(30,41,59,.92); color: #f8fafc; font-size: 22px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+  .tool span { font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .tool:active { transform: scale(.94); }
+  .tool.hidden { display: none; }
+  #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2,6,23,.7); backdrop-filter: blur(3px); padding: 20px; z-index: 30; }
+  #overlay.show { display: flex; }
+  .rank { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 15px; }
+  .rank td { padding: 7px 4px; border-bottom: 1px solid #334155; }
+  .rank td:last-child { text-align: right; font-weight: 700; }
+  .rank tr.first td { color: #fde047; font-size: 17px; }
+  .btns.col { flex-direction: column; }
+  #rollBtn { pointer-events: auto; min-height: 60px; min-width: 150px; padding: 0 18px; font-size: 20px; font-weight: 700; border: none; border-radius: 28px; color: #1e293b;
     background: linear-gradient(180deg, #fde047, #f59e0b); box-shadow: 0 6px 0 #b45309, 0 10px 20px rgba(0,0,0,.4); cursor: pointer; }
   #rollBtn:active { transform: translateY(4px); box-shadow: 0 2px 0 #b45309; }
   #rollBtn:disabled { filter: grayscale(.8) brightness(.7); cursor: default; }
@@ -52,9 +65,15 @@
 <div id="players"></div>
 <div id="bottom">
   <div id="msg">歡迎來到骰子大富翁！</div>
-  <button id="rollBtn" disabled>🎲 擲骰子</button>
+  <div id="controls">
+    <button id="pauseBtn" class="tool hidden" aria-label="暫停">⏸<span>暫停</span></button>
+    <button id="restartBtn" class="tool hidden" aria-label="再玩一次">🔄<span>再玩一次</span></button>
+    <button id="rollBtn" disabled>🎲 擲骰子</button>
+    <button id="endBtn" class="tool hidden" aria-label="結束遊戲">🏁<span>結束</span></button>
+  </div>
 </div>
 <div id="modal"><div class="box" id="modalBox"></div></div>
+<div id="overlay"><div class="box" id="overlayBox"></div></div>
 
 <div id="setup">
   <div class="box">
