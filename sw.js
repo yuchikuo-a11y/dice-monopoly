@@ -1,4 +1,4 @@
-const CACHE = 'dice-monopoly-v1';
+const CACHE = 'dice-monopoly-v2';
 const ASSETS = ['./', './index.html', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
